@@ -26,6 +26,15 @@ export default defineManifest({
       ],
       js: ['src/content/index.ts'],
       run_at: 'document_start'
+    },
+    {
+      matches: [
+        'https://*.dmm.co.jp/*',
+        'https://*.dmm.com/*'
+      ],
+      js: ['src/content/main-injected.ts'],
+      run_at: 'document_start',
+      world: 'MAIN'
     }
   ],
   action: {

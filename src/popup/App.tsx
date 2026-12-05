@@ -90,7 +90,7 @@ const App: React.FC = () => {
             sessions.map((session, idx) => {
               const keyArgs = session.keys.map(k => `--key ${k.kid}:${k.k32}`).join(' ');
               const commandText = session.mpd && session.keys.length > 0
-                ? `.\\N_m3u8DL-RE.exe ${session.fullMpd} ${keyArgs} --save-name ${generateNameByDate()} --decryption-engine SHAKA_PACKAGER`
+                ? `.\\N_m3u8DL-RE.exe \"${session.fullMpd}\" ${keyArgs} --save-name \"${generateNameByDate()}\" --decryption-engine SHAKA_PACKAGER --mux-after-done format=mkv`
                 : '';
 
               return (

@@ -5,35 +5,10 @@ import type { MessageData } from '../types';
 console.log('[DMM Helper - Content] Content script started');
 console.log('[DMM Helper - Content] Page URL:', window.location.href);
 
-// 1. 注入脚本到页面上下文
-function injectScript() {
-  try {
-    const script = document.createElement('script');
-    const scriptUrl = chrome.runtime.getURL('injected.js');
+// 页面上下文脚本由 manifest 以 document_start + MAIN world 直接注入。
+// 这里仅负责接收页面消息并转发给 background。
 
-    console.log('[DMM Helper - Content] Attempting to inject script from:', scriptUrl);
-
-    script.src = scriptUrl;
-    script.onload = () => {
-      console.log('[DMM Helper - Content] ✅ Injected script loaded successfully');
-      script.remove();
-    };
-    script.onerror = (error) => {
-      console.error('[DMM Helper - Content] ❌ Failed to load injected script:', error);
-      console.error('[DMM Helper - Content] Script URL was:', scriptUrl);
-    };
-
-    (document.head || document.documentElement).appendChild(script);
-    console.log('[DMM Helper - Content] Script element appended to DOM');
-  } catch (error) {
-    console.error('[DMM Helper - Content] Error injecting script:', error);
-  }
-}
-
-// 立即注入，不等待 DOMContentLoaded
-injectScript();
-
-// 2. 监听来自页面的消息
+// 监听来自页面的消息
 window.addEventListener('message', (event) => {
   // 只处理来自同源的消息
   if (event.source !== window) return;

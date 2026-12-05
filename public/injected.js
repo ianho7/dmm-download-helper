@@ -66,16 +66,70 @@
         }
     };
 
-    // 获取当前选中的清晰度
+    // 获取当前选中的清晰度（兼容旧站 www.dmm.co.jp 与新站 video.dmm.co.jp）
+    const qualityFromText = (text) => {
+        if (text === undefined || text === null) return null;
+        const s = String(text).trim();
+        if (!s) return null;
+        if (/4k|2160/i.test(s)) return '4K';
+        const m = s.match(/(\d{3,4})\s*p/i) || s.match(/(2160|1440|1080|720|480|360|240)/);
+        if (!m) return null;
+        return m[1] === '2160' ? '4K' : m[1] + 'p';
+    };
+
+    const qualityFromVideoElement = () => {
+        const v = document.querySelector('video');
+        if (!v || !v.videoHeight) return null;
+        const h = v.videoHeight;
+        if (h >= 2000) return '4K';
+        const standard = [2160, 1440, 1080, 720, 480, 360, 240];
+        const nearest = standard.reduce((best, s) => Math.abs(s - h) < Math.abs(best - h) ? s : best, standard[0]);
+        return (Math.abs(nearest - h) <= 8 ? nearest : h) + 'p';
+    };
+
     const getVideoQuality = () => {
         try {
-            const activeItem = document.querySelector('#quality-menu-expanded .submenu[role="menu"] div[role="menuitemradio"][aria-checked="true"] .menuitem-label');
-            return activeItem ? activeItem.textContent.trim() : "Unknown";
+            // 1) 旧站：画质菜单展开后的选中项
+            const oldActive = document.querySelector('#quality-menu-expanded .submenu[role="menu"] div[role="menuitemradio"][aria-checked="true"] .menuitem-label');
+            const q1 = qualityFromText(oldActive && oldActive.textContent);
+            if (q1) return q1;
+
+            // 2) 新站：选中态菜单项/按钮（结构未公开，按 aria / data 属性兜底）
+            const actives = document.querySelectorAll('[role="menuitemradio"][aria-checked="true"], [role="radio"][aria-checked="true"], [aria-checked="true"], [data-state="checked"], [data-selected="true"]');
+            for (const el of actives) {
+                const q = qualityFromText(el.textContent) || qualityFromText(el.getAttribute('data-value')) || qualityFromText(el.getAttribute('aria-label'));
+                if (q) return q;
+            }
+
+            // 3) <select> 选中项（名字里带 quality / 画质 / 解像度）
+            for (const sel of document.querySelectorAll('select')) {
+                const key = (sel.id + ' ' + sel.name + ' ' + (sel.className || '')).toLowerCase();
+                if (!/quality|画質|画质|rate|resolution|解像/.test(key)) continue;
+                const opt = sel.options[sel.selectedIndex];
+                const q = qualityFromText(opt && opt.text);
+                if (q) return q;
+            }
+
+            // 4) 兜底：直接读播放器实际分辨率，任何播放器都适用
+            const q4 = qualityFromVideoElement();
+            if (q4) return q4;
         } catch (e) {
             log.debug('[DMM Helper - Injected] Could not get quality:', e);
-            return "Unknown";
         }
+        return "Unknown";
     };
+
+    // <video> 元数据异步就绪，抓取瞬间可能读不到分辨率，这里做一次周期性补同步
+    function syncLatestQuality() {
+        if (!sessions.length) return;
+        const q = getVideoQuality();
+        if (!q || q === 'Unknown') return;
+        if (sessions[0].quality === 'Unknown' && Date.now() - sessions[0].timestamp < 10000) {
+            sessions[0].quality = q;
+            notifyUpdate();
+        }
+    }
+    setInterval(syncLatestQuality, 2000);
 
     // --- 尝试配对 pending 的 MPD 和 Keys ---
     function tryMatchPending() {
@@ -362,34 +416,121 @@
         }
     }, 500);
 
+    // --- 伪装原生函数 ---
+    // DMM 新版播放器(video.dmm.co.jp)会校验 EME 接口是否为原生实现：
+    // 一旦发现 MediaKeySession.prototype.update 被包装（Function.prototype.toString 不再是
+    // "function update() { [native code] }"），就会让 license 请求返回 HTTP 400，
+    // 前端最终报 "DIG-MLIC-400 / お客様の環境では再生することができませんでした。"。
+    // 这里把被包装的函数名称、参数个数和 toString() 结果都伪装成原生，绕开该校验。
+    const nativeSources = new Map();
+    let toStringPatched = false;
+    function disguiseAsNative(fn, name, arity) {
+        try { Object.defineProperty(fn, 'name', { value: name, configurable: true }); } catch (e) { }
+        try { Object.defineProperty(fn, 'length', { value: arity, configurable: true }); } catch (e) { }
+        nativeSources.set(fn, 'function ' + name + '() { [native code] }');
+        if (toStringPatched) return;
+        toStringPatched = true;
+        const originalToString = Function.prototype.toString;
+        const patchedToString = new Proxy(originalToString, {
+            apply(target, thisArg, args) {
+                const fake = nativeSources.get(thisArg);
+                return fake !== undefined ? fake : Reflect.apply(target, thisArg, args);
+            }
+        });
+        nativeSources.set(patchedToString, 'function toString() { [native code] }');
+        Function.prototype.toString = patchedToString;
+    }
+
     // --- 拦截器 ---
     log.info('[DMM Helper - Injected] Installing interceptors...');
 
-    // 拦截 XMLHttpRequest
+    const isLicenseUrl = (url) => {
+        try {
+            return /\/license(?:\/|$)/i.test(new URL(String(url), location.href).pathname);
+        } catch {
+            return /\/license(?:[/?]|$)/i.test(String(url));
+        }
+    };
+
+    const processLicenseResponse = (response) => {
+        try {
+            if (response instanceof ArrayBuffer) {
+                processKey(response);
+            } else if (ArrayBuffer.isView(response)) {
+                processKey(response.buffer.slice(response.byteOffset, response.byteOffset + response.byteLength));
+            } else if (response instanceof Blob) {
+                response.arrayBuffer().then(processKey).catch((e) => log.debug('[DMM Helper - Injected] license blob read failed:', e));
+            } else if (typeof response === 'string') {
+                processKey(new TextEncoder().encode(response).buffer);
+            } else if (response && typeof response === 'object') {
+                processKey(new TextEncoder().encode(JSON.stringify(response)).buffer);
+            }
+        } catch (e) {
+            log.debug('[DMM Helper - Injected] license response parse failed:', e);
+        }
+    };
+
+    // 拦截 XMLHttpRequest（MPD + license 响应）
     const originalOpen = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function (method, url) {
-        const urlString = url.toString();
+    const patchedOpen = function (method, url) {
+        const urlString = String(url);
         processMPD(urlString);
+        if (isLicenseUrl(urlString)) {
+            this.addEventListener('load', () => {
+                if (this.responseType === '' || this.responseType === 'text') {
+                    processLicenseResponse(this.responseText);
+                } else {
+                    processLicenseResponse(this.response);
+                }
+            }, { once: true });
+        }
         return originalOpen.apply(this, arguments);
     };
+    disguiseAsNative(patchedOpen, 'open', originalOpen.length);
+    XMLHttpRequest.prototype.open = patchedOpen;
     log.info('[DMM Helper - Injected] ✓ XMLHttpRequest interceptor installed');
 
     // 拦截 Fetch
     const originalFetch = window.fetch;
-    window.fetch = async function () {
+    const patchedFetch = async function () {
         const url = (typeof arguments[0] === 'string') ? arguments[0] : (arguments[0]?.url || "");
         processMPD(url);
-        return originalFetch.apply(this, arguments);
+        const pending = originalFetch.apply(this, arguments);
+        // 新版播放器不一定再经由 MediaKeySession.update 下发明文 key，
+        // 这里直接从 license 响应里捞 JSON (JWK)，作为不依赖 EME 钩子的第二条采集路径。
+        if (isLicenseUrl(url)) {
+            try {
+                pending.then((resp) => {
+                    try {
+                        resp.clone().arrayBuffer()
+                            .then((buf) => {
+                                log.info('[DMM Helper - Injected] 🔑 license response captured, size:', buf.byteLength);
+                                processKey(buf);
+                            })
+                            .catch((e) => log.debug('[DMM Helper - Injected] license body read failed:', e));
+                    } catch (e) {
+                        log.debug('[DMM Helper - Injected] license clone failed:', e);
+                    }
+                }).catch(() => { });
+            } catch (e) {
+                log.debug('[DMM Helper - Injected] license hook failed:', e);
+            }
+        }
+        return pending;
     };
+    disguiseAsNative(patchedFetch, 'fetch', originalFetch.length);
+    window.fetch = patchedFetch;
     log.info('[DMM Helper - Injected] ✓ Fetch interceptor installed');
 
     // 拦截 MediaKeySession
     const originalUpdate = MediaKeySession.prototype.update;
-    MediaKeySession.prototype.update = function (data) {
+    const patchedUpdate = function (data) {
         log.info('[DMM Helper - Injected] 🔑 MediaKeySession.update called');
         processKey(data);
         return originalUpdate.apply(this, arguments);
     };
+    disguiseAsNative(patchedUpdate, 'update', originalUpdate.length);
+    MediaKeySession.prototype.update = patchedUpdate;
     log.info('[DMM Helper - Injected] ✓ MediaKeySession interceptor installed');
 
     // --- 定期扫描 Performance API (优化版本) ---

@@ -74,7 +74,12 @@ bun run build
   <img src="public/dir.png">
 - **故障排除**：若下载后的视频无法播放，请尝试将命令中的引擎后缀更换为 `MP4DECRYPT`。
 
-### 2. 代理设置
+### 2. FFmpeg 与自动混流
+生成的命令包含 `--mux-after-done format=mkv`，下载完成后会把独立的视频和音频轨道合并为一个 MKV 文件。
+
+N_m3u8DL-RE 使用 FFmpeg 完成这一步。请确保 `ffmpeg.exe` 已加入系统 `PATH`，或放在 N_m3u8DL-RE 能自动找到的位置。如果找不到 FFmpeg，下载可能仍会完成，但视频和音频会保留为独立文件。
+
+### 3. 代理设置
 由于 DMM 的地区限制，请确保您的终端环境（CMD/PowerShell/Terminal）已配置好能够访问 DMM 资源的代理（如设置 `HTTP_PROXY` 和 `HTTPS_PROXY` 环境变量）。
 
 ### 3. 合法性声明
