@@ -1,12 +1,13 @@
 {
   "name": "dmm-download-helper",
   "type": "module",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node tests/clearkey-key-capture.test.mjs"
   },
   "dependencies": {
     "react": "^19.1.0",

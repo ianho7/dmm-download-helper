@@ -288,6 +288,25 @@
     }
 
     // --- 核心逻辑：处理 Key（延迟记录） ---
+    // DMM 的 clearkey license 响应里 k 是 RSA-OAEP(SHA-256) 包裹后的 256 字节密文
+    // （base64url 342 字符），只有播放器解密后传给 MediaKeySession.update() 的载荷
+    // 才是 16 字节明文内容密钥。这里只接受 16 字节（32 个 hex 字符）的明文 JWK，
+    // 其余一律丢弃，绝不截断——截断只会得到一个每次播放都变的假 key（花屏）。
+    const parsePlainJwkKeys = (json) => {
+        if (!json || !Array.isArray(json.keys)) return [];
+        const parsed = [];
+        for (const kObj of json.keys) {
+            const kid = base64ToHex(kObj && kObj.kid);
+            const key = base64ToHex(kObj && kObj.k);
+            if (kid.length !== 32 || key.length !== 32) {
+                log.info('[DMM Helper - Injected] ⚠️ Ignoring non-16-byte key (license response is RSA-wrapped), hex length:', key.length);
+                continue;
+            }
+            parsed.push({ kid: kid, k: key, k32: key });
+        }
+        return parsed;
+    };
+
     function processKey(data) {
         log.info('[DMM Helper - Injected] 🔑 Processing key data, size:', data.byteLength);
 
@@ -295,16 +314,9 @@
             const json = JSON.parse(new TextDecoder().decode(data));
             log.debug('[DMM Helper - Injected] Decoded JSON:', json);
 
-            if (json.keys) {
-                log.info('[DMM Helper - Injected] Keys detected, count:', json.keys.length);
-
-                const parsedKeys = json.keys.map(kObj => ({
-                    kid: base64ToHex(kObj.kid),
-                    k: base64ToHex(kObj.k),
-                    k32: base64ToHex(kObj.k).substring(0, 32)
-                }));
-
-                log.debug('[DMM Helper - Injected] Parsed keys:', parsedKeys);
+            const parsedKeys = parsePlainJwkKeys(json);
+            if (parsedKeys.length) {
+                log.info('[DMM Helper - Injected] Plaintext keys accepted, count:', parsedKeys.length);
 
                 // 清除之前的定时器
                 if (keysTimer) {
@@ -359,7 +371,7 @@
                     notifyUpdate();
                 }, KEYS_DEBOUNCE_TIME);
             } else {
-                log.debug('[DMM Helper - Injected] No keys in JSON');
+                log.debug('[DMM Helper - Injected] No 16-byte plaintext keys in payload');
             }
         } catch (e) {
             log.debug('[DMM Helper - Injected] Failed to parse key data:', e);
