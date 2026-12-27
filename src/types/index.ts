@@ -14,6 +14,7 @@ export interface Session {
   fullMpd: string | null;
   keys: DecryptionKey[];
   raw0x: string | null;
+  unsupportedDrm?: 'Widevine' | 'PlayReady' | 'FairPlay' | null;
 }
 
 export interface MessageData {

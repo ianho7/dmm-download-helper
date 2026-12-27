@@ -17,7 +17,7 @@
 
 ## 📖 项目简介
 
-**DMM Download Helper** 是一款专为 DMM (dmm.com / dmm.co.jp) 平台设计的浏览器扩展。它能够自动捕捉视频播放时的 MPD 清单地址以及对应的解密密钥（Widevine/ClearKey），并一键生成 `N_m3u8DL-RE` 的下载命令行。
+**DMM Download Helper** 是一款用于 DMM **ClearKey** 视频页面（如 `dmm.co.jp` / `video.dmm.co.jp`）的浏览器扩展。它能够自动捕捉视频播放时的 MPD 清单地址以及明文 ClearKey 解密密钥，并一键生成 `N_m3u8DL-RE` 下载命令。仅使用 **Widevine / PlayReady / FairPlay** 的站点（如 `tv.dmm.com`）不支持提取密钥。
 
 [查看演示视频](https://image.906732.xyz/output.webm)
 
@@ -79,10 +79,14 @@ bun run build
 
 N_m3u8DL-RE 使用 FFmpeg 完成这一步。请确保 `ffmpeg.exe` 已加入系统 `PATH`，或放在 N_m3u8DL-RE 能自动找到的位置。如果找不到 FFmpeg，下载可能仍会完成，但视频和音频会保留为独立文件。
 
-### 3. 代理设置
+### 3. 支持站点与 DRM
+- **支持（ClearKey）**：使用 ClearKey 许可的页面（如 `video.dmm.co.jp`）。
+- **不支持（Widevine / PlayReady / FairPlay）**：`tv.dmm.com`（DMM TV）等站点仅使用 Widevine / PlayReady / FairPlay，无法提取明文解密密钥。扩展仍可捕获 MPD 地址，弹窗会提示 `Unsupported DRM`，不再一直显示 `Waiting for License...`。
+
+### 4. 代理设置
 由于 DMM 的地区限制，请确保您的终端环境（CMD/PowerShell/Terminal）已配置好能够访问 DMM 资源的代理（如设置 `HTTP_PROXY` 和 `HTTPS_PROXY` 环境变量）。
 
-### 3. 合法性声明
+### 5. 合法性声明
 本工具仅供学习交流使用，旨在研究 Web 视频加密与传输技术。请勿将其用于任何非法传播或商业用途。请尊重版权，支持正版内容。
 
 ## 🛠️ 技术栈

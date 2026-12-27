@@ -53,7 +53,7 @@ function boot() {
   sandbox.location = { href: 'https://video.dmm.co.jp/player/' };
   sandbox.performance = { getEntriesByType: () => [], clearResourceTimings() {} };
   sandbox.document = { querySelector: () => null, querySelectorAll: () => [] };
-  class FakeXHR { open() {} send() {} }
+  class FakeXHR { open() {} send() {} addEventListener() {} }
   class FakeMediaKeySession { update() { return Promise.resolve(); } }
   sandbox.XMLHttpRequest = FakeXHR;
   sandbox.MediaKeySession = FakeMediaKeySession;
@@ -199,6 +199,68 @@ try {
 } catch (error) {
   failures += 1;
   console.log('FAIL - 4K: four KIDs / four keys in one update');
+  console.log('       ', error.message);
+}
+
+// Issue #10: unsupported DRM license requests (Widevine / PlayReady / FairPlay)
+// must be flagged on the session so the popup stops claiming Waiting for License.
+const unsupportedDrmCases = [
+  { name: 'XHR Widevine license marks session unsupported', url: 'https://mlic.dmm.com/drm/widevine/license', transport: 'xhr', mpdFirst: true, expected: 'Widevine' },
+  { name: 'fetch PlayReady rightsmanager marks session unsupported', url: 'https://mlic.dmm.com/drm/playready/rightsmanager.asmx', transport: 'fetch', mpdFirst: true, expected: 'PlayReady' },
+  { name: 'fetch FairPlay license before MPD marks session unsupported', url: 'https://mlic.dmm.com/drm/fairplay/license', transport: 'fetch', mpdFirst: false, expected: 'FairPlay' },
+  { name: 'ClearKey license URL is never flagged unsupported', url: 'https://mlic.dmm.co.jp/drm/clearkey/license', transport: 'fetch', mpdFirst: true, expected: null },
+];
+
+for (const testCase of unsupportedDrmCases) {
+  try {
+    const booted = boot();
+    const sendLicense = () => {
+      if (testCase.transport === 'xhr') {
+        new booted.sandbox.XMLHttpRequest().open('POST', testCase.url);
+      } else {
+        booted.sandbox.fetch(testCase.url);
+      }
+    };
+    if (testCase.mpdFirst) {
+      new booted.sandbox.XMLHttpRequest().open('GET', 'https://str.dmm.com/dmmtv/dash/manifest.mpd');
+      await sleep(350);
+      sendLicense();
+      await sleep(50);
+    } else {
+      sendLicense();
+      await sleep(50);
+      new booted.sandbox.XMLHttpRequest().open('GET', 'https://str.dmm.com/dmmtv/dash/manifest.mpd');
+      await sleep(350);
+    }
+    booted.stop();
+    const latest = booted.messages.at(-1)?.sessions?.[0];
+    assert.ok(latest, 'session should exist');
+    assert.equal(latest.unsupportedDrm ?? null, testCase.expected);
+    console.log('PASS -', testCase.name);
+  } catch (error) {
+    failures += 1;
+    console.log('FAIL -', testCase.name);
+    console.log('       ', error.message);
+  }
+}
+
+try {
+  const booted = boot();
+  new booted.sandbox.XMLHttpRequest().open('GET', 'https://str.dmm.com/fanza_ppv/st3.0:token/-/manifest.mpd');
+  await sleep(350);
+  booted.sandbox.fetch('https://mlic.dmm.com/drm/widevine/license');
+  await sleep(50);
+  assert.equal(booted.messages.at(-1)?.sessions?.[0]?.unsupportedDrm, 'Widevine');
+  new booted.sandbox.MediaKeySession().update(encode(plainUpdatePayload));
+  await sleep(450);
+  booted.stop();
+  const latest = booted.messages.at(-1)?.sessions?.[0];
+  assert.equal(latest?.unsupportedDrm, null, 'plaintext ClearKey should clear unsupportedDrm');
+  assert.equal(latest?.keys?.length, 1, 'plaintext ClearKey should be recorded');
+  console.log('PASS - plaintext ClearKey clears unsupportedDrm flag');
+} catch (error) {
+  failures += 1;
+  console.log('FAIL - plaintext ClearKey clears unsupportedDrm flag');
   console.log('       ', error.message);
 }
 

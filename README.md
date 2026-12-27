@@ -16,7 +16,7 @@
 
 ## Project Description
 
-**DMM Download Helper** is a browser extension designed specifically for the DMM (dmm.com / dmm.co.jp) platform. It can automatically capture the MPD manifest address and the corresponding decryption key (Widevine/ClearKey) during video playback, and generate the download command line `N_m3u8DL-RE` with one click. 
+**DMM Download Helper** is a browser extension for DMM pages that use **ClearKey** (such as `dmm.co.jp` / `video.dmm.co.jp`). It automatically captures the MPD manifest URL and the plaintext ClearKey decryption key during video playback, and generates the `N_m3u8DL-RE` download command with one click. Sites that only use **Widevine / PlayReady / FairPlay** (such as `tv.dmm.com`) are not supported for key extraction. 
 
 [Watch the demo video](https://image.906732.xyz/output.webm)
 
@@ -78,10 +78,14 @@ The generated command includes `--mux-after-done format=mkv`, which merges the s
 
 N_m3u8DL-RE uses FFmpeg for this step. Make sure `ffmpeg.exe` is available in your system `PATH`, or place it where N_m3u8DL-RE can find it. If FFmpeg cannot be found, the download may still finish, but the video and audio will remain as separate files.
 
-### 3. Proxy Settings
+### 3. Supported Sites & DRM
+- **Supported (ClearKey)**: Pages that deliver ClearKey licenses (e.g. `video.dmm.co.jp`).
+- **Not Supported (Widevine / PlayReady / FairPlay)**: Sites such as `tv.dmm.com` (DMM TV) only use Widevine, PlayReady, and FairPlay, so plaintext decryption keys cannot be extracted. The MPD manifest can still be captured, and the popup will display `Unsupported DRM` instead of `Waiting for License...`.
+
+### 4. Proxy Settings
 Due to the regional restrictions of DMM, please ensure your terminal environment (CMD/PowerShell/Terminal) is configured with a proxy that can access DMM resources (such as setting the `HTTP_PROXY` and `HTTPS_PROXY` environment variables).
 
-### 3. Legal Statement
+### 5. Legal Statement
 This tool is intended for educational and exchange purposes only, aimed at researching web video encryption and transmission technologies. Do not use it for any illegal dissemination or commercial purposes. Please respect copyright and support genuine content.
 
 ## 🛠️ Technology Stack

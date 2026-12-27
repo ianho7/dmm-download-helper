@@ -16,7 +16,7 @@
 
 ## 📖 プロジェクト概要
 
-**DMM Download Helper** は、DMM (dmm.com / dmm.co.jp) プラットフォーム向けに設計されたブラウザ拡張機能です。動画再生時に MPD 清单アドレスと対応する解密キー（Widevine/ClearKey）を自動的に捕捉し、一つで `N_m3u8DL-RE` のダウンロードコマンドラインを生成することができます。
+**DMM Download Helper** は、**ClearKey** を使用する DMM ページ（`dmm.co.jp` / `video.dmm.co.jp` など）向けのブラウザ拡張機能です。動画再生時の MPD マニフェスト URL と平文 ClearKey 復号キーを自動取得し、`N_m3u8DL-RE` のダウンロードコマンドをワンクリックで生成できます。**Widevine / PlayReady / FairPlay** のみを使用するサイト（`tv.dmm.com` など）ではキーの取得に対応していません。
 
 [デモ動画を見る](https://image.906732.xyz/output.webm)
 
@@ -78,10 +78,14 @@ bun run build
 
 N_m3u8DL-RE はこの処理に FFmpeg を使用します。`ffmpeg.exe` をシステムの `PATH` に追加するか、N_m3u8DL-RE が自動検出できる場所に配置してください。FFmpeg が見つからない場合、ダウンロード自体は完了しても、映像と音声が別ファイルのまま残ることがあります。
 
-### 3. プロキシ設定
+### 3. 対応サイトと DRM
+- **対応（ClearKey）**：ClearKey ライセンスを使用するページ（例：`video.dmm.co.jp`）。
+- **非対応（Widevine / PlayReady / FairPlay）**：`tv.dmm.com`（DMM TV）などは Widevine / PlayReady / FairPlay のみを使用するため、平文キーを取得できません。MPD は取得できますが、ポップアップには `Waiting for License...` の代わりに `Unsupported DRM` が表示されます。
+
+### 4. プロキシ設定
 DMM の地域制限があるため、ご利用の端末環境（CMD/PowerShell/Terminal）で DMM 資源にアクセスできるようにプロキシを設定してください（例えば `HTTP_PROXY` と `HTTPS_PROXY` 環境変数を設定するなど）。
 
-### 3. 合法性声明
+### 5. 合法性声明
 本ツールは学習交流の目的のみで使用され、Web ビデオの暗号化と転送技術の研究を目的としています。いかなる違法配布や商用利用も禁じられています。著作権を尊重し、正規品を支援してください。
 
 ## 🛠️ 技術スタック

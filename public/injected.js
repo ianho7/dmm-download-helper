@@ -8,6 +8,7 @@
     let sessions = [];
     let pendingMPD = null;
     let pendingKeys = null;
+    let pendingUnsupportedDrm = null;
     let mpdTimer = null;
     let keysTimer = null;
     const MPD_DEBOUNCE_TIME = 300;  // 缩短到 300ms
@@ -164,8 +165,10 @@
             mpd: mpdData.cleanUrl,
             fullMpd: mpdData.fullUrl,
             keys: keysData.parsedKeys,
-            raw0x: keysData.raw0x
+            raw0x: keysData.raw0x,
+            unsupportedDrm: null
         });
+        pendingUnsupportedDrm = null;
 
         notifyUpdate();
     }
@@ -269,15 +272,21 @@
                     target.fullMpd = pendingMPD.fullUrl;
                 } else {
                     log.debug('[DMM Helper - Injected] Creating MPD-only session (keys may come later)');
+                    const now = Date.now();
+                    const unsupportedDrm = (pendingUnsupportedDrm && (now - pendingUnsupportedDrm.timestamp) < 10000)
+                        ? pendingUnsupportedDrm.drm
+                        : null;
+                    pendingUnsupportedDrm = null;
                     sessions.unshift({
                         id: sessions.length + 1,
                         time: getTime(),
-                        timestamp: Date.now(),
+                        timestamp: now,
                         quality: getVideoQuality(),
                         mpd: pendingMPD.cleanUrl,
                         fullMpd: pendingMPD.fullUrl,
                         keys: [],
-                        raw0x: null
+                        raw0x: null,
+                        unsupportedDrm: unsupportedDrm
                     });
                 }
 
@@ -352,7 +361,9 @@
                         log.debug('[DMM Helper - Injected] Filling existing MPD-only session with Keys');
                         target.keys = pendingKeys.parsedKeys;
                         target.raw0x = pendingKeys.raw0x;
+                        target.unsupportedDrm = null;
                         target.timestamp = Date.now(); // 更新时间
+                        pendingUnsupportedDrm = null;
                     } else {
                         log.debug('[DMM Helper - Injected] Creating Keys-only session (MPD may come later)');
                         sessions.unshift({
@@ -363,11 +374,13 @@
                             mpd: null,
                             fullMpd: null,
                             keys: pendingKeys.parsedKeys,
-                            raw0x: pendingKeys.raw0x
+                            raw0x: pendingKeys.raw0x,
+                            unsupportedDrm: null
                         });
                     }
 
                     pendingKeys = null;
+                    pendingUnsupportedDrm = null;
                     notifyUpdate();
                 }, KEYS_DEBOUNCE_TIME);
             } else {
@@ -464,6 +477,37 @@
         }
     };
 
+    // 检测不支持明文 ClearKey 提取的 DRM 许可请求（如 tv.dmm.com 的 Widevine / PlayReady / FairPlay）
+    const detectUnsupportedDrm = (url) => {
+        if (!url || typeof url !== 'string') return null;
+        let target = url;
+        try {
+            target = new URL(url, location.href).pathname;
+        } catch { }
+        if (/\/drm\/widevine(?:[/?]|$)/i.test(target)) return 'Widevine';
+        if (/\/drm\/playready(?:[/?]|$)/i.test(target)) return 'PlayReady';
+        if (/\/drm\/fairplay(?:[/?]|$)/i.test(target)) return 'FairPlay';
+        return null;
+    };
+
+    const recordUnsupportedDrm = (url) => {
+        const drm = detectUnsupportedDrm(url);
+        if (!drm) return;
+        const now = Date.now();
+        log.info('[DMM Helper - Injected] ⚠️ Unsupported DRM license detected:', drm);
+
+        const latest = sessions.length > 0 ? sessions[0] : null;
+        if (latest && latest.mpd !== null && latest.keys.length === 0 && (now - latest.timestamp) < 10000) {
+            if (latest.unsupportedDrm !== drm) {
+                latest.unsupportedDrm = drm;
+                notifyUpdate();
+            }
+            return;
+        }
+
+        pendingUnsupportedDrm = { drm: drm, timestamp: now };
+    };
+
     const processLicenseResponse = (response) => {
         try {
             if (response instanceof ArrayBuffer) {
@@ -487,6 +531,7 @@
     const patchedOpen = function (method, url) {
         const urlString = String(url);
         processMPD(urlString);
+        recordUnsupportedDrm(urlString);
         if (isLicenseUrl(urlString)) {
             this.addEventListener('load', () => {
                 if (this.responseType === '' || this.responseType === 'text') {
@@ -507,6 +552,7 @@
     const patchedFetch = async function () {
         const url = (typeof arguments[0] === 'string') ? arguments[0] : (arguments[0]?.url || "");
         processMPD(url);
+        recordUnsupportedDrm(url);
         const pending = originalFetch.apply(this, arguments);
         // 新版播放器不一定再经由 MediaKeySession.update 下发明文 key，
         // 这里直接从 license 响应里捞 JSON (JWK)，作为不依赖 EME 钩子的第二条采集路径。

@@ -159,6 +159,13 @@ const App: React.FC = () => {
                           <pre className="raw-content">{session.raw0x}</pre>
                         </details>
                       </>
+                    ) : session.unsupportedDrm ? (
+                      <div className="unsupported-drm-box">
+                        <div className="unsupported-drm-title">Unsupported DRM: {session.unsupportedDrm}</div>
+                        <div className="unsupported-drm-desc">
+                          This page uses {session.unsupportedDrm} instead of ClearKey, so the decryption key cannot be captured here.
+                        </div>
+                      </div>
                     ) : (
                       <div className="waiting-box">Waiting for License...</div>
                     )}
